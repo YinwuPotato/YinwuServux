@@ -174,16 +174,14 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
             }
         }, 1L, 1L);
         getServer().getPluginManager().registerEvents(this, this);
-        getLogger().info("[servux] 已启用：通道=" + CHANNEL
+        getLogger().info("已启用：通道=" + CHANNEL
                 + "，权限=" + (permission.isEmpty() ? "（所有人）" : permission)
                 + "，元数据版本串=" + servuxVersionString
                 + "，最大距离=" + (maxDistance <= 0 ? "不限" : maxDistance + " 格")
                 + "，限速=" + (maxRequestsPerSecond <= 0 ? "不限" : maxRequestsPerSecond + "/秒")
                 + "，可读他人物品栏=" + allowOtherPlayerInventory);
-        getLogger().info("[servux] 支持：方块容器（类型 3/5）+ 实体（类型 4/6，村民信息/箱子船等）");
         if (permission.isEmpty()) {
-            getLogger().warning("[servux] 注意：permission 为空 = 任何玩家都能读取附近容器与实体的数据。"
-                    + "若要限制，请在 config.yml 填 yinwu.servux.use 并用 LuckPerms 授权。");
+            getLogger().warning("permission 为空：任何玩家都能预览附近容器，建议在 config.yml 填 yinwu.servux.use");
         }
     }
 
@@ -199,13 +197,14 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
         rateWindows.clear();
         warnedIncompatible.clear();
         clientVersions.clear();
-        getLogger().info("[servux] 已停用");
+        getLogger().info("已停用");
     }
 
     private void loadSettings() {
         reloadConfig();
         permission = String.valueOf(getConfig().getString("permission", "")).trim();
-        servuxVersionString = String.valueOf(getConfig().getString("servux-version-string", "servux-fabric-26.3")).trim();
+        servuxVersionString = String.valueOf(getConfig().getString("servux-version-string",
+                "servux-fabric-" + Bukkit.getMinecraftVersion())).trim();
         maxDistance = getConfig().getDouble("max-distance", 8.0D);
         maxRequestsPerSecond = getConfig().getInt("max-requests-per-second", 10);
         allowOtherPlayerInventory = getConfig().getBoolean("allow-other-player-inventory", false);
@@ -275,7 +274,7 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
     private void handleClientVersion(Player player, byte[] message) {
         String version = new String(message, StandardCharsets.UTF_8).trim();
         if (!version.matches("\\d+(\\.\\d+)+")) {
-            getLogger().warning("[servux] 代理中继的客户端版本串无法识别：\"" + version
+            getLogger().warning("代理中继的客户端版本串无法识别：\"" + version
                     + "\"（来自 " + player.getName() + "）");
             return;
         }
@@ -283,7 +282,7 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
         String previous = clientVersions.put(id, version);
         // 默认静默：代理告知属于常规信息（每位玩家进服都会有一条），要看就把 config.yml 的 debug 打开
         if (debug && !version.equals(previous)) {
-            getLogger().info("[servux] 代理告知 " + player.getName() + " 的客户端是 MC " + version
+            getLogger().info("代理告知 " + player.getName() + " 的客户端是 MC " + version
                     + (version.equals(Bukkit.getMinecraftVersion()) ? "（与服务端一致）"
                                                                     : "（服务端 " + Bukkit.getMinecraftVersion() + "，跨版本）"));
         }
@@ -291,7 +290,7 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
         if (registered.contains(id)) {
             sendMetadata(player, PROTOCOL_VERSION, "servux-fabric-" + version);
             if (debug) {
-                getLogger().info("[servux] 已按代理告知的版本补发元数据给 " + player.getName());
+                getLogger().info("已按代理告知的版本补发元数据给 " + player.getName());
             }
         }
     }
@@ -325,17 +324,17 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
                 case C2S_UNREGISTER_REPLY -> {
                     registered.remove(player.getUniqueId());
                     if (debug) {
-                        getLogger().info("[servux] " + player.getName() + " 已注销");
+                        getLogger().info(player.getName() + " 已注销");
                     }
                 }
                 default -> {
                     if (debug) {
-                        getLogger().info("[servux] 忽略未处理的包类型 " + type + "（来自 " + player.getName() + "）");
+                        getLogger().info("忽略未处理的包类型 " + type + "（来自 " + player.getName() + "）");
                     }
                 }
             }
         } catch (Throwable t) {
-            getLogger().warning("[servux] 处理 " + player.getName() + " 的包时出错：" + t);
+            getLogger().warning("处理 " + player.getName() + " 的包时出错：" + t);
         } finally {
             in.release();
         }
@@ -406,19 +405,19 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
         sendMetadata(player, clientVersion > 0 ? clientVersion : PROTOCOL_VERSION, servuxString);
 
         if (debug) {
-            getLogger().info("[servux] 握手 " + player.getName() + "：客户端 version=" + clientVersion
+            getLogger().info("握手 " + player.getName() + "：客户端 version=" + clientVersion
                     + "，MC=" + (detectedMc == null ? "未识别" : detectedMc)
                     + (clientMc != null && !clientMc.equals(detectedMc) ? "（改写为 " + clientMc + "）" : "")
                     + "，回 servux=\"" + servuxString + "\"，原始: " + hex);
         } else if (clientMc == null && warnedIncompatible.add(id)) {
             // 真正需要管理员知道的情况才打日志：识别不出客户端版本时，跨版本客户端会握手失败
-            getLogger().info("[servux] " + player.getName() + " 的客户端 MC 版本未能识别，已用兜底版本串 \""
+            getLogger().info(player.getName() + " 的客户端 MC 版本未能识别，已用兜底版本串 \""
                     + servuxString + "\" 回包（同版本客户端可用，跨版本客户端会拒绝）。原始前 24 字节: " + hex);
         }
 
         if (!hasPermission(player)) {
             if (debug) {
-                getLogger().info("[servux] " + player.getName() + " 无权限，拒绝供数");
+                getLogger().info(player.getName() + " 无权限，拒绝供数");
             }
             registered.remove(id);
             return;
@@ -500,11 +499,11 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
                 return name;
             }
             if (debug) {
-                getLogger().info("[servux] " + player.getName() + " 的客户端版本名无法识别：\"" + name + "\"");
+                getLogger().info(player.getName() + " 的客户端版本名无法识别：\"" + name + "\"");
             }
         } catch (Throwable t) {
             if (debug) {
-                getLogger().info("[servux] 读取 " + player.getName() + " 的客户端版本失败：" + t);
+                getLogger().info("读取 " + player.getName() + " 的客户端版本失败：" + t);
             }
         }
         return null;
@@ -610,10 +609,12 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
                 if (blockEntity == null) {
                     return;
                 }
-                CompoundTag nbt = blockEntity.saveWithFullMetadata(level.registryAccess());
+                TagValueOutput output = newTagOutput(level);
+                blockEntity.saveWithFullMetadata(output);
+                CompoundTag nbt = output.buildResult();
                 payload = buildBlockResponse(pos, nbt);
             } catch (Throwable t) {
-                getLogger().warning("[servux] 读取方块实体 " + pos + " 失败：" + t);
+                getLogger().warning("读取方块实体 " + pos + " 失败：" + t);
                 return;
             }
             sendFromPlayerThread(player, payload, "方块实体 " + pos);
@@ -645,10 +646,9 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
                     debugLog(player, "实体 id=" + entityId + " 超出 " + maxDistance + " 格，忽略");
                     return;
                 }
-                CompoundTag nbt = new CompoundTag();
-                TagValueOutput output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+                TagValueOutput output = newTagOutput(level);
                 entity.saveWithoutId(output);
-                nbt = output.buildResult();
+                CompoundTag nbt = output.buildResult();
                 Identifier typeId = EntityType.getKey(entity.getType());
                 if (typeId != null) {
                     nbt.putString("id", typeId.toString());
@@ -664,15 +664,42 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
                 if (debug) {
                     // MiniHUD 靠客户端实体的 Brain 记忆 JOB_SITE 决定把文字牌画在职业方块还是村民头顶，
                     // 而 Brain 是从这里发过去的 NBT 灌进客户端的，所以这条日志是排查位置问题的关键。
-                    getLogger().info("[servux] 实体 id=" + entityId + " NBT: 含Brain=" + nbt.contains("Brain")
+                    getLogger().info("实体 id=" + entityId + " NBT: 含Brain=" + nbt.contains("Brain")
                             + "，压缩后 " + payload.length + " 字节");
                 }
             } catch (Throwable t) {
-                getLogger().warning("[servux] 读取实体 id=" + entityId + " 失败：" + t);
+                getLogger().warning("读取实体 id=" + entityId + " 失败：" + t);
                 return;
             }
             sendFromPlayerThread(player, payload, "实体 id=" + entityId);
         });
+    }
+
+    /**
+     * 建一个 {@code TagValueOutput} 用于序列化实体/方块实体。
+     *
+     * <p>26.4 把 {@code createWithContext(ProblemReporter, HolderLookup.Provider)} 的第二个参数
+     * 换成了 {@code HolderGetter.Provider}，直接调用会让旧 jar 在 26.4 上 NoSuchMethodError
+     * （反之亦然）。这里按方法名反射调用，参数用各自的 provider 实现，26.3/26.4 都能跑。
+     */
+    private static TagValueOutput newTagOutput(ServerLevel level) {
+        try {
+            Class<?> type = Class.forName("net.minecraft.world.level.storage.TagValueOutput");
+            Throwable last = null;
+            for (java.lang.reflect.Method method : type.getMethods()) {
+                if (!method.getName().equals("createWithContext") || method.getParameterCount() != 2) {
+                    continue;
+                }
+                try {
+                    return (TagValueOutput) method.invoke(null, ProblemReporter.DISCARDING, level.registryAccess());
+                } catch (Throwable t) {
+                    last = t;
+                }
+            }
+            throw new IllegalStateException("找不到可用的 TagValueOutput.createWithContext", last);
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException("当前服务端没有 TagValueOutput", e);
+        }
     }
 
     /** 回到玩家所属区域线程再发包。 */
@@ -690,7 +717,7 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
     /** 结构通道的元数据版本串：复用实体通道那套「回客户端自报版本」的策略。 */
     String structuresVersionString(Player player) {
         String detected = applyVersionOverride(player, detectClientMcVersion(player));
-        return "servux-fabric-" + detected;
+        return detected != null ? "servux-fabric-" + detected : servuxVersionString;
     }
 
     /** 派发到玩家自己的区域线程。 */
@@ -807,7 +834,7 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
 
     void debugLog(Player player, String message) {
         if (debug) {
-            getLogger().info("[servux] " + player.getName() + "：" + message);
+            getLogger().info(player.getName() + "：" + message);
         }
     }
 
@@ -820,19 +847,19 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
         switch (sub) {
             case "reload" -> {
                 loadSettings();
-                sender.sendMessage("§a[servux] 配置已重载");
-                getLogger().info("[servux] 配置已重载");
+                sender.sendMessage("§a配置已重载");
+                getLogger().info("配置已重载");
                 return true;
             }
             default -> {
-                sender.sendMessage("§b[servux] 通道: " + CHANNEL
+                sender.sendMessage("§b通道: " + CHANNEL
                         + "，协议版本: " + PROTOCOL_VERSION
                         + "，元数据版本串: " + servuxVersionString);
-                sender.sendMessage("§b[servux] 支持: 方块容器(3/5) + 实体(4/6)；权限: "
+                sender.sendMessage("§b支持: 方块容器(3/5) + 实体(4/6)；权限: "
                         + (permission.isEmpty() ? "（所有人）" : permission)
                         + "，最大距离: " + (maxDistance <= 0 ? "不限" : maxDistance + " 格")
                         + "，限速: " + (maxRequestsPerSecond <= 0 ? "不限" : maxRequestsPerSecond + "/秒"));
-                sender.sendMessage("§b[servux] 已握手的玩家: " + registered.size()
+                sender.sendMessage("§b已握手的玩家: " + registered.size()
                         + "，可读他人物品栏: " + allowOtherPlayerInventory);
                 sender.sendMessage("§7用法: /" + label + " reload");
                 return true;

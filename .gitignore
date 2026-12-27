@@ -1,22 +1,20 @@
-# 构建产物
+target/
 out/
+build/
+.gradle/
+.idea/
+.vscode/
 *.class
 *.jar
-*.jar.tmp
-build-args.txt
-
-# 成品 jar 走 Release，但要保留 Gradle Wrapper（VillagerPin 构建必需）
-!gradle/wrapper/gradle-wrapper.jar
-!**/gradle/wrapper/gradle-wrapper.jar
-
-# 第三方客户端 mod（不要随仓库分发，让使用者自行从 Modrinth/CurseForge 获取）
-客户端mod/
-
-# 本机内容 / 草稿
 *.log
+*.iml
+*.db
+*.db-*
+*.tmp
+*.stackdump
+dependency-reduced-pom.xml
+build-args.txt
+libs/
+libs-*/
 .DS_Store
 Thumbs.db
-
-### 构建/运行产物（统一补充）###
-dependency-reduced-pom.xml
-*.stackdump

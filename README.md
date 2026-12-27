@@ -1,13 +1,23 @@
-# YinwuServux
+# YinwuServux · MiniHUD 数据同步
 
-**在 Canvas（Paper/Folia 系）服务端实现 masa 的 Servux 协议，让装了 MiniHUD 的客户端能用"容器预览"。**
+[下载 1.1.2 版](https://github.com/YinwuPotato/YinwuServux/releases/latest) · [English](README.en.md) · [LGPL-3.0](LICENSE)
 
-看向箱子 / 木桶 / 潜影盒 / 熔炉等容器时，MiniHUD 会在 HUD 上直接画出里面的物品 —— 原版服务端不提供这个数据，
-Fabric 端靠 Servux 这个 mod；Canvas 跑不了 Fabric mod，所以这里用插件把同一套协议在服务端实现。
+在 Canvas 上实现 Servux 的容器预览、村民交易、实体信息和结构边界框。客户端安装对应游戏版本的 MiniHUD、malilib 及其依赖，开启 **Entity Data Sync** 和所需的 HUD 元素。
 
----
+## 快速安装
 
-## 1. 协议（从 jar 反编译核对，不是猜的）
+| 安装位置 | 文件 | 作用 |
+|---|---|---|
+| Canvas 后端 `plugins/` | `yinwu-servux-1.1.2.jar` | 提供 `servux:entity_data` 与 `servux:structures` |
+| Velocity 代理 `plugins/` | `yinwu-clientver-1.0.0.jar` | 在代理转换协议时向后端传递真实客户端版本 |
+
+1. 停服，移出旧版，按表安装后重启。跨版本代理环境需同时安装后端插件和[版本中继](velocity-客户端版本中继/README.md)。
+2. 后端首次启动会生成 `plugins/YinwuServux/config.yml`。本版针对 Canvas 26.3 / 26.4 的 NBT 接口差异做了适配，默认回退版本串是 `servux-fabric-26.4`。使用其他版本时请检查该值。
+3. 使用 `/yinwuservux status` 查看状态。管理命令也可用别名 `/yservux`，需要 `yinwu.servux.admin` 权限。
+
+> 默认允许所有玩家查看附近容器。若需限制访问，设置 `permission: "yinwu.servux.use"`，并在权限管理插件中明确撤销普通玩家的默认授权，再按组授权。
+
+## 1. 实体与方块实体协议
 
 对照版本：`servux-fabric-26.3-0.12.2` + `minihud-fabric-26.3-0.41.2`
 
@@ -16,16 +26,15 @@ Fabric 端靠 Servux 这个 mod；Canvas 跑不了 Fabric mod，所以这里用�
 
 所有包以 **varint 类型号**开头（**注意：类型号不是枚举序号**）：
 
-| 类型号 | 名称 | 负载 | 方向 | 本插件 |
-|---|---|---|---|---|
-| 1 | S2C_METADATA | 原版 NBT | 服务端 → 客户端 | ✅ |
-| 2 | C2S_METADATA_REQUEST | 原版 NBT（`{version:2}`） | 客户端 → 服务端 | ✅ |
-| 3 | C2S_BLOCK_ENTITY_REQUEST | BlockPos（打包 long） | 客户端 → 服务端 | ✅ |
-| 4 | C2S_ENTITY_REQUEST | int 实体 id | 客户端 → 服务端 | ✅ |
-| 5 | S2C_BLOCK_NBT_RESPONSE_SIMPLE | BlockPos + int 长度 + gzip NBT | 服务端 → 客户端 | ✅ |
-| 6 | S2C_ENTITY_NBT_RESPONSE_SIMPLE | int 实体 id + int 长度 + gzip NBT | 服务端 → 客户端 | ✅ |
-| 7 | C2S_UNREGISTER_REPLY | 原版 NBT | 客户端 → 服务端 | ✅ |
-| 10/11 | S2C_NBT_RESPONSE_START / DATA | 分片 | 服务端 → 客户端 | ✅ 见 §附录 |
+| 类型号 | 名称 | 负载 | 方向 |
+|---|---|---|---|
+| 1 | S2C_METADATA | 原版 NBT | 服务端 → 客户端 |
+| 2 | C2S_METADATA_REQUEST | 原版 NBT（`{version:2}`） | 客户端 → 服务端 |
+| 3 | C2S_BLOCK_ENTITY_REQUEST | BlockPos（打包 long） | 客户端 → 服务端 |
+| 4 | C2S_ENTITY_REQUEST | varint 实体 ID | 客户端 → 服务端 |
+| 5 | S2C_BLOCK_NBT_RESPONSE_SIMPLE | BlockPos + int 长度 + gzip NBT | 服务端 → 客户端 |
+| 7 | C2S_UNREGISTER_REPLY | 原版 NBT | 客户端 → 服务端 |
+| 10/11 | S2C_NBT_RESPONSE_START / DATA | 分片（本插件暂未实现） | 服务端 → 客户端 |
 
 其中 **gzip NBT 是 masa 自己的格式**（`DataByteBufUtils`）：
 
@@ -110,7 +119,7 @@ client-version-overrides:
 
 # 按玩家名改写（key 不区分大小写，最保险）
 player-version-overrides:
-  youddw: "26.1.2"
+  ExamplePlayer: "26.1.2"
 ```
 
 版本号问玩家即可（F3 调试界面第一行就是完整版本号）。
@@ -121,7 +130,7 @@ player-version-overrides:
 （线上症状：26.2 客户端日志 `Mis-matched protocol version! (Expected: 2 but got 2 running on: servux-fabric-26.3)`，
 随后 `Unknown custom packet payload: servux:entity_data`）。因此加了一个极小的 Velocity 插件：
 
-- `velocity-客户端版本中继\yinwu-clientver-1.0.0.jar` → 放进 `velocity\plugins\`
+- `yinwu-clientver-1.0.0.jar` → 放进 `velocity\plugins\`
 - 它取玩家的**原始**协议版本（优先 ViaVersion 的 `ViaAPI#getPlayerProtocolVersion`，退回 Velocity 自带的 `Player#getProtocolVersion`），
   在 `ServerPostConnectEvent` 时通过频道 `yinwu:clientver` 把版本串（如 `26.2`）发给后端
 - 后端 YinwuServux 收到后按玩家记住，握手时优先用它；若该玩家已握过手，还会按正确版本补发一次元数据
@@ -182,47 +191,29 @@ player-version-overrides:
 
 ---
 
-## 3. 安装
+## 3. 从源码构建
 
-1. 构建：先指定服务器根目录再运行 `build-javac.bat`（需要 JDK 25）：
+使用 JDK 25，在项目根目录打开 Windows 命令提示符。示例中 `D:\Minecraft\Van` 是已启动过的 Canvas 服务端目录，需包含 `libraries` 和 `versions`。请将路径替换为自己的目录。
 
-   ```bat
-   set "YINWU_SERVER_ROOT=D:\myserver"
-   build-javac.bat
-   ```
+```bat
+set "YINWU_SERVER_ROOT=D:\Minecraft"
+build-javac.bat
+```
 
-   脚本会自动找 **最新** 的 `canvas-api-*.jar`、`Van\versions\canvas-*.jar` 与 `Van\libraries\` 下全部依赖。
-   （classpath 有 1.4 万字符，超过 cmd 的 `set` 上限 8191，所以脚本委托 PowerShell 写 javac 的 `@argfile` ——
-   直接在批处理里拼 classpath 会被静默截断，表现为莫名的 `找不到 net.md_5.bungee.api.chat.BaseComponent`。）
-2. 把 `yinwu-servux-1.1.0.jar` 放进 `<服务器>\Van\plugins\`
-3. 重启 Van（首次会释放 `plugins/YinwuServux/config.yml`）
-4. 启动日志应出现（**注意前缀是 `[servux]`**）：
-
-   ```
-   [servux] 已启用：通道=servux:entity_data，权限=…，元数据版本串=servux-fabric-26.3，最大距离=8.0 格，限速=80/秒，可读他人物品栏=false
-   [servux] 支持：方块容器（类型 3/5）+ 实体（类型 4/6，村民信息/箱子船等）
-   ```
-
-   若 `permission` 留空，还会多一条警告：`注意：permission 为空 = 任何玩家都能读取附近容器与实体的数据…`
+构建脚本读取 Canvas API、服务端 JAR 和依赖库，使用 `javac --release 21` 编译，生成 `yinwu-servux-1.1.2.jar`。请使用与目标服务端匹配的依赖版本。
 
 ## 4. 配置（`plugins/YinwuServux/config.yml`）
 
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `permission` | 空 | 留空 = 所有玩家可用（**等于允许翻别人箱子**）；建议填 `yinwu.servux.use` 并用 LuckPerms 授权 |
-| `servux-version-string` | `servux-fabric-26.3` | 客户端校验的版本串；服务器 26.3 → 26.3 客户端 |
+| `servux-version-string` | `servux-fabric-26.4` | 无法识别时使用的版本串，需与客户端匹配 |
 | `max-distance` | `8.0` | 允许请求的方块与玩家眼睛的最大距离；`0` = 不限。用于挡住改包客户端远程翻箱 |
-| `max-requests-per-second` | `80` | 每玩家每秒请求上限，`0` = 不限。**别设太小**：MiniHUD 的"图书管理员交易搜索"会对范围内每个村民各发一次实体请求 |
-| `allow-other-player-inventory` | `false` | 请求其他玩家实体时是否把其物品栏/末影箱内容一并返回。`false` 与 Servux 默认一致 |
+| `max-requests-per-second` | `80` | 每玩家每秒请求上限，防刷 |
+| `allow-other-player-inventory` | `false` | 默认不提供其他玩家的背包与末影箱数据 |
 | `debug` | `false` | 打印每次请求/回包 |
-| `client-version-overrides` | `{}` | 按识别到的版本改写版本串（共用协议号的小版本兜底），见 config.yml 注释 |
-| `player-version-overrides` | `{}` | 按玩家名改写版本串（key 不区分大小写） |
 
 命令：`/yinwuservux status`（看配置与已握手玩家数）、`/yinwuservux reload`（热重载配置）
-
-- 别名：`/yservux`
-- 命令权限：`yinwu.servux.admin`（默认 OP）
-- 享受功能权限：`yinwu.servux.use`（默认所有玩家，需填进上面的 `permission` 键才生效）
 
 ## 5. 客户端需要什么
 - **MiniHUD**（Fabric，26.3 对应 0.41.x）
@@ -231,16 +222,14 @@ player-version-overrides:
 - **村民信息 / 交易显示**：打开 MiniHUD 的 **Villager Info** 覆盖层。它内置了图书管理员专用的交易搜索逻辑
   （`OverlayRendererVillagerInfo`）：扫描范围内所有图书管理员，筛出"绿宝石 → 附魔书"的交易并列出附魔与价格
   （找经验修补就靠这个）。数据来自实体 NBT 里的 `Offers`，走本插件的实体分支（类型 4/6）
-- 客户端与服务端版本要对应（服务器 26.3 → 客户端 26.3）。客户端版本不同的话，元数据里的 `servux-fabric-<版本>` 对不上，
-  客户端会主动关掉该功能（这是 masa 的设计，不是插件 bug）
+- 握手元数据里的 `servux-fabric-<版本>` 必须匹配实际客户端版本。跨版本部署时检查中继和改写表，否则客户端会关闭同步。
 
 ## 6. 已知限制
 
 - **实体分支已实现**（类型 4/6）：村民信息与交易显示、箱子船 / 驴 / 展示框等实体容器都能预览
-- **分片已实现**（类型 10/11）：单个容器 NBT 压缩后超过单片上限时自动分片。上限取自 MC 的 custom payload 硬限——
-  S2C 单片 1,048,576 字节、C2S 单片 32,767 字节，接收累计上限 16 MB。相关常量在 `PacketSplitter.java:34-38`
-- **结构边界框已实现**（独立通道 `servux:structures`，协议版本 3）：让 MiniHUD 画出村庄/试炼密室等结构的边界框，见 §附录
 - 请求其他玩家实体时，默认清空其 `Inventory` / `EnderItems`（`allow-other-player-inventory: false`，与 Servux 默认一致）
+- **实体数据通道不支持分片**：单个容器 NBT 压缩后超过约 32 KB 时（例如塞满成书的箱子）不回包，服务端日志会给出提示。
+  此限制只针对 `servux:entity_data`。结构通道使用独立的分片逻辑。
 - 不做"服务端给玩家发物品栏"那类额外权限控制（对应 Servux 的 `nbtAllowPlayerInventory` 等设置）
 
 ## 7. 排查
@@ -249,8 +238,12 @@ player-version-overrides:
 |---|---|
 | 客户端完全没反应 | MiniHUD 的 Entity Data Sync 是否打开；`debug: true` 后看服务端有没有收到握手（类型 2） |
 | 握手到了但预览不显示 | 元数据里的 `servux` 版本串是否与客户端 MC 版本一致；日志里有没有"协议版本不足"警告 |
-| 只有远处的箱子能预览 | `max-distance` 调大 |
+| 远处的箱子无法预览 | `max-distance` 调大 |
 | 预览一段时间后失效 | 客户端可能因超限注销；看 `debug` 日志与 `max-requests-per-second` |
+
+## 8. 村民信息牌的位置
+
+多人游戏中，原版不会把村民的职业方块记忆同步到客户端本地实体。MiniHUD 因此通常把信息牌显示在村民头顶。若希望信息牌显示在讲台旁，Minecraft 26.2 / 26.3 客户端可自行构建 [YinwuVillagerPin](客户端mod补充/YinwuVillagerPin/README.md)。补丁从缓存的实体 NBT 读取 `job_site`，仅影响安装补丁的玩家。
 
 ## 附录：结构边界框通道 `servux:structures`（1.1.0 新增）
 
@@ -287,41 +280,11 @@ player-version-overrides:
 
 ---
 
-## 8. 为什么"村民交易牌"不会固定在讲台上（调查结论，2026-09-28）
 
-**结论：这是 MiniHUD 的客户端行为，且"吸附到讲台"只在单机 / 局域网生效；任何多人服务器（Fabric 服、Canvas 服）都不会吸附，表现完全一致。服务端无法干预。**
+## 来源
 
-代码依据（MiniHUD 0.41.2 / malilib 0.30.2，26.3）：
+本项目独立实现 Servux 的协议。Servux、MiniHUD 和 malilib 源自 masa 的项目，相关协议与上游项目说明见 [英文文档](README.en.md#attribution)。
 
-```java
-// MiniHUD: OverlayRendererVillagerInfo.renderAtEntity(...)
-// 只有【本地实体对象】的 Brain 里有 JOB_SITE、且村民离讲台 < 1.7 格时，才把 x/z 改成讲台坐标
-if (living.getBrain().getMemoryInternal(MemoryModuleType.JOB_SITE) != null && …距离 < 1.7) { …讲台坐标… }
-else { // 画在村民头顶：村民坐标 + 朝镜头 0.8 格，y + 1.5 }
+## 许可证
 
-// MiniHUD: util/EntityUtils.getEntitiesByClass(...) —— 实体是从这里取的
-List<Integer> ids = mc.level.getEntitiesOfClass(...)…;          // 先在客户端世界找
-Level world = WorldUtils.getBestWorld(mc);                       // ← 关键
-return ids.stream().map(it -> (T) world.getEntity(it))…;
-
-// malilib: WorldUtils.getBestWorld(mc)
-if (mc.level != null && server != null) return server.getLevel(...);  // 单机/局域网 → 整合服务端世界（实体带真脑 ✓）
-else                                    return mc.level;              // 多人 → 客户端世界（脑永远为空 ✗）
-```
-
-另外两条佐证：
-- 原版**不同步 Brain 记忆**给客户端；`LivingEntity.tick()` 里 AI（含大脑传感器）被 `isClientSide` 挡住，只在服务端跑
-- MiniHUD / malilib / Servux 三个仓库里**都没有**把服务端 NBT 写回客户端实体的代码（malilib 中 `readAdditionalSaveData` 仅两处，都是给 `FoodData` 用的）
-
-所以：**村民站在讲台上时看起来"贴着讲台"，是"牌子在村民头顶"的视觉效果**；村民被困在讲台后方（本服的实际布局）时，牌子就停在讲台后方 —— 这是标准表现，不是本插件的问题。
-
-> 若确实需要"多人下也钉在讲台"，只能改客户端（例如 mixin `OverlayRendererVillagerInfo.renderAtEntity`，改为读取 MiniHUD 已缓存的实体 NBT 里的 `Brain.memories."minecraft:job_site"` —— 而这份数据本插件已经在发，日志可见 `含Brain=true`）。
-
-**该客户端补丁已实现并构建完成**，见 `客户端mod补充\YinwuVillagerPin\`（源码）与 `客户端mod补充\yinwu-villager-pin-1.0.0.jar`（成品，仅客户端，可选装）。
-思路：MiniHUD 已经把含 `Brain` 的实体 NBT 缓存在本地（数据来自本插件），补丁在渲染前把其中的 `job_site` 写进客户端村民的脑，MiniHUD 原有的吸附判定随即自行通过 —— 不改 MiniHUD 一行逻辑，服务端零改动，没装的人完全不受影响。
-
----
-
-## License | 许可证
-
-LGPL-3.0 —— 见 [LICENSE](LICENSE)。
+详见 [LICENSE](LICENSE)。

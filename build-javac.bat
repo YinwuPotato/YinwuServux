@@ -6,7 +6,7 @@ rem =====================================================================
 rem  YinwuServux builder  (Canvas 26.3 / Folia fork, Java 25)
 rem
 rem  用法：先指定服务器根目录，再运行本脚本
-rem      set "YINWU_SERVER_ROOT=D:\myserver"
+rem      set "YINWU_SERVER_ROOT=D:\Minecraft"
 rem      build-javac.bat
 rem
 rem  需要该目录下有：
@@ -15,12 +15,12 @@ rem      Van\libraries\ 下全部 jar                                    (advent
 rem      Van\versions\canvas-*.jar                                    (NMS)
 rem =====================================================================
 
-set "OUT_JAR=yinwu-servux-1.0.0.jar"
-set "SRC=src\main\java\io\yinwu\servux\ServuxBridgePlugin.java"
+set "OUT_JAR=yinwu-servux-1.1.2.jar"
+set "SRCDIR=src\main\java"
 
 if not defined YINWU_SERVER_ROOT (
   echo [ERR] 请先指定服务器根目录，例如：
-  echo       set "YINWU_SERVER_ROOT=D:\myserver"
+  echo       set "YINWU_SERVER_ROOT=D:\Minecraft"
   echo       该目录下应有 Van\libraries\ 与 Van\versions\
   pause
   exit /b 1
@@ -65,7 +65,7 @@ if not defined JAVAC (
   exit /b 1
 )
 set "JAR=jar.exe"
-for %%D in ("%JAVAC%") do if not "%%~dpD"=="" set "JAR=%%~dpDjar.exe"
+if /i not "%JAVAC%"=="javac.exe" for %%D in ("%JAVAC%") do set "JAR=%%~dpDjar.exe"
 
 echo API    : %API_JAR%
 echo Server : %SERVER_JAR%
@@ -82,9 +82,9 @@ if exist out rmdir /s /q out
 mkdir out
 set "LIBDIR=%SERVER_ROOT%\Van\libraries"
 set "OUTDIR=%CD%\out"
-set "SRCFILE=%CD%\%SRC%"
+set "SRCDIR=%CD%\src\main\java"
 set "ARGFILE=%TEMP%\yinwu-servux-javac.txt"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$jars=Get-ChildItem -LiteralPath $env:LIBDIR -Recurse -Filter *.jar | ForEach-Object { $_.FullName }; $cp=((@($env:API_JAR,$env:SERVER_JAR) + $jars) -join ';') -replace '\\','/'; $d=$env:OUTDIR -replace '\\','/'; $s=$env:SRCFILE -replace '\\','/'; $l=@('-encoding','UTF-8','--release','21','-proc:none','-d',$d,'-cp',$cp,$s); [System.IO.File]::WriteAllLines($env:ARGFILE,$l,(New-Object System.Text.UTF8Encoding($false)))"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$jars=Get-ChildItem -LiteralPath $env:LIBDIR -Recurse -Filter *.jar | ForEach-Object { $_.FullName }; $cp=((@($env:API_JAR,$env:SERVER_JAR) + $jars) -join ';') -replace '\\','/'; $d=$env:OUTDIR -replace '\\','/'; $sources=Get-ChildItem -LiteralPath $env:SRCDIR -Recurse -Filter *.java | ForEach-Object { $_.FullName -replace '\\','/' }; $d=([char]34).ToString()+$d+[char]34; $cp=([char]34).ToString()+$cp+[char]34; $sources=@($sources | ForEach-Object { ([char]34).ToString()+$_+[char]34 }); $l=@('-encoding','UTF-8','--release','21','-proc:none','-d',$d,'-cp',$cp)+$sources; [System.IO.File]::WriteAllLines($env:ARGFILE,$l,(New-Object System.Text.UTF8Encoding($false)))"
 if errorlevel 1 goto fail
 echo [1/2] compiling ...（classpath：API + 服务端 jar + %SERVER_ROOT% 下全部库）
 "%JAVAC%" "@%ARGFILE%"
@@ -92,6 +92,8 @@ if errorlevel 1 goto fail
 
 rem ---------- 4. 打包 ----------
 echo [2/2] packaging ...
+if not exist "out\META-INF" mkdir "out\META-INF"
+copy /y "LICENSE" "out\META-INF\LICENSE" >nul || goto fail
 "%JAR%" --create --file "%OUT_JAR%" -C out . -C src\main\resources .
 if errorlevel 1 goto fail
 

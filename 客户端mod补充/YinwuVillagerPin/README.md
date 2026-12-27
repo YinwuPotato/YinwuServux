@@ -58,7 +58,7 @@ brain.setMemory(MemoryModuleType.JOB_SITE, GlobalPos.of(dimension, pos));
 
 ## 4. 构建
 
-需要 **JDK 21+**（本机 JDK 25 可用）与联网（首次会下载 Gradle 9.7.1、Minecraft、映射等）。
+使用 JDK 25 和本地安装的 Gradle 9.7.1。首次构建需要联网下载依赖。
 
 1. 把 MiniHUD / malilib 的 jar 放进 `libs/`，命名为：
 
@@ -70,7 +70,7 @@ libs/malilib.jar     ← malilib-fabric-26.3-0.30.2.jar
 2. 构建：
 
 ```bat
-gradlew.bat build
+gradle build
 ```
 
 产物在 `build/libs/YinwuVillagerPin-1.0.0.jar`（4.8 KB，**用不带 `-sources` 的那个**）。
@@ -80,7 +80,7 @@ gradlew.bat build
 ## 5. 安装
 
 把 `YinwuVillagerPin-1.0.0.jar` 丢进客户端的 `mods\` 文件夹即可 —— **只有想用这个效果的玩家需要装**。
-（仓库里已放好一份成品：`客户端mod补充\yinwu-villager-pin-1.0.0.jar`，与 `build/libs/` 下的完全一致。）
+本仓库仅提供该可选组件的源码，需按上节步骤构建。
 
 装好后：看向村民（图书管理员）时，牌子会像单人模式那样吸附到它绑定的讲台上。
 
@@ -112,4 +112,4 @@ gradlew.bat build
 
 ## 8. License | 许可证
 
-LGPL-3.0 —— 见仓库根 [LICENSE](../../../LICENSE)。本 mod 不含 MiniHUD / malilib / fabric-api 的代码，那些上游项目的许可各自独立。
+LGPL-3.0 —— 见仓库根 [LICENSE](../../LICENSE)。本 mod 不含 MiniHUD / malilib / fabric-api 的代码，那些上游项目的许可各自独立。

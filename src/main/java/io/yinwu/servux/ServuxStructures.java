@@ -118,7 +118,7 @@ final class ServuxStructures {
                 }
                 payload = full;
             } catch (Throwable t) {
-                plugin.getLogger().warning("[servux] 结构通道分片重组失败（" + player.getName() + "）：" + t);
+                plugin.getLogger().warning("结构通道分片重组失败（" + player.getName() + "）：" + t);
                 return;
             }
         }
@@ -132,7 +132,7 @@ final class ServuxStructures {
                 default -> plugin.debugLog(player, "结构通道收到未处理的包类型 " + type);
             }
         } catch (Throwable t) {
-            plugin.getLogger().warning("[servux] 处理结构包出错（" + player.getName() + "）：" + t);
+            plugin.getLogger().warning("处理结构包出错（" + player.getName() + "）：" + t);
         } finally {
             in.release();
         }
@@ -292,7 +292,7 @@ final class ServuxStructures {
                     continue;
                 }
                 BoundingBox box = generated.getBoundingBox();
-                String fingerprint = structure.key() + "@" + box.getMinX() + "," + box.getMinY() + ","
+                String fingerprint = structure.getKey() + "@" + box.getMinX() + "," + box.getMinY() + ","
                         + box.getMinZ() + "," + box.getMaxX() + "," + box.getMaxY() + "," + box.getMaxZ();
                 if (!seen.add(fingerprint)) {
                     continue; // 同一结构跨多个区块 → 去重
@@ -314,7 +314,7 @@ final class ServuxStructures {
                 sentChunks.computeIfAbsent(playerId, k -> new ConcurrentHashMap<>()).put(chunkKey(cx, cz), currentTick);
             }
         } catch (Throwable t) {
-            plugin.getLogger().warning("[servux] 读取区块结构出错 (" + cx + "," + cz + ")：" + t);
+            plugin.getLogger().warning("读取区块结构出错 (" + cx + "," + cz + ")：" + t);
         }
     }
 
@@ -322,14 +322,14 @@ final class ServuxStructures {
     private CompoundTag structureTag(Structure structure, GeneratedStructure generated,
                                      BoundingBox box, int cx, int cz) {
         CompoundTag tag = new CompoundTag();
-        tag.putString("id", structure.key().toString());
+        tag.putString("id", structure.getKey().toString());
         tag.putInt("ChunkX", cx);
         tag.putInt("ChunkZ", cz);
 
         ListTag children = new ListTag();
         // 客户端 minihud.util.StructureData 解析每个子项时读的是 id + BB 两个键：
         //   只给 BB 不给 id 会被 getStringOrDefault("id", "?") 兜成 "?" 从而整条丢弃（实测 sC=0）
-        String pieceId = structure.key().toString();
+        String pieceId = structure.getKey().toString();
         try {
             for (StructurePiece piece : generated.getPieces()) {
                 BoundingBox pbox = piece.getBoundingBox();
@@ -418,7 +418,7 @@ final class ServuxStructures {
         try {
             nbt = masaPacket(payload);
         } catch (IOException e) {
-            plugin.getLogger().warning("[servux] 打包结构数据失败：" + e);
+            plugin.getLogger().warning("打包结构数据失败：" + e);
             return;
         }   // [int 长度][gzip NBT] —— 客户端 DataByteBufUtils.fromByteBuf 就是这么读的
         List<byte[]> chunks = PacketSplitter.split(nbt);

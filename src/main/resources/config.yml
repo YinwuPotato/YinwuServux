@@ -9,10 +9,10 @@
 #   /lp group default permission set yinwu.servux.use true
 permission: ""
 
-# 元数据里回报的 Servux 版本串。
+# 元数据里回报的 Servux 版本串（仅在无法识别客户端版本时兜底使用）。
 # 客户端 MiniHUD 会校验它必须以 "servux-fabric-<客户端MC版本>" 开头，否则直接关掉该功能。
-# 服务器是 26.3，26.3 客户端对应的就是下面这个值。
-servux-version-string: "servux-fabric-26.3"
+# 改成当前服务端的 MC 版本即可（26.4 服务器写 servux-fabric-26.4）。
+servux-version-string: "servux-fabric-26.4"
 
 # 允许请求的方块/实体与玩家眼睛的最大距离（格）。0 = 不限制。
 # 8 格足够"看向即显示"，同时能挡住改包客户端远程翻箱。

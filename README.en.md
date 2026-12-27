@@ -1,5 +1,7 @@
 # YinwuServux
 
+[Download 1.1.2](https://github.com/YinwuPotato/YinwuServux/releases/latest) · [中文](README.md)
+
 **A Paper/Folia (Bukkit) server-side implementation of [Servux](https://github.com/sakura-ryoko/servux)'s
 `servux:entity_data` protocol, so unmodified [MiniHUD](https://github.com/sakura-ryoko/minihud) can show
 container previews and villager info / librarian trades on non-Fabric servers.**
@@ -14,6 +16,7 @@ protocol, verified byte-compatible with `servux-fabric-26.3-0.12.2` against `min
 
 | Feature | Where it comes from |
 |---|---|
+| Structure bounding boxes | `servux:structures` with split payloads |
 | Container preview (chest / barrel / shulker / furnace …) | block-entity branch (packet types 3 → 5) |
 | Villager info & librarian trade display, chest boats, donkeys, item frames | entity branch (packet types 4 → 6) |
 
@@ -73,36 +76,25 @@ configurable maximum distance. `plugin.yml` declares `folia-supported: true`.
 
 ## Build
 
-Requires **JDK 25** (the Canvas 26.3 API jar contains class-file 69 classes, which older `javac`
-cannot even read) and a checkout of the server's `libraries/` folder:
+Use JDK 25 with matching Canvas API and server JARs. In the example, `D:\Minecraft\Van` contains `libraries` and `versions`.
 
 ```bat
-:: edit SERVER_ROOT in build-javac.bat first (points at your server root)
+set "YINWU_SERVER_ROOT=D:\Minecraft"
 build-javac.bat
 ```
 
-or manually:
-
-```bat
-javac -encoding UTF-8 --release 21 -proc:none -cp "<canvas-api.jar>;<canvas-server.jar>;<all jars under libraries/>" ^
-      -d out src\main\java\io\yinwu\servux\ServuxBridgePlugin.java
-jar --create --file yinwu-servux-1.0.0.jar -C out . -C src\main\resources .
-```
-
-`build-javac.bat` builds against the Canvas API/NMS (Mojang mappings). Since it only uses the Bukkit
-API plus NMS serialisation helpers, a Paper 1.21+ build should work with the equivalent jars.
-
 ## Install
 
-1. Drop `yinwu-servux-1.0.0.jar` into `plugins/` and restart the server.
-2. `plugins/YinwuServux/config.yml` is created on first start:
+1. Install `yinwu-servux-1.1.2.jar` in the Canvas backend's `plugins/` folder.
+2. If Velocity translates client versions, install `yinwu-clientver-1.0.0.jar` in the proxy's `plugins/` folder too.
+3. Restart both services. Review `plugins/YinwuServux/config.yml` before enabling access. If using `yinwu.servux.use` as the access gate, explicitly revoke its default grant for unauthorized players.
 
 | key | default | meaning |
 |---|---|---|
 | `permission` | `""` | empty = every player may read nearby containers/entities; set e.g. `yinwu.servux.use` to restrict |
-| `servux-version-string` | `servux-fabric-26.3` | must match the client's MC version |
+| `servux-version-string` | `servux-fabric-26.4` | fallback, must match the client's MC version |
 | `max-distance` | `8.0` | max distance between the player's eyes and the requested block/entity (`0` = unlimited) |
-| `max-requests-per-second` | `40` | per-player rate limit; MiniHUD's librarian scan issues one request per villager |
+| `max-requests-per-second` | `80` | per-player rate limit; MiniHUD's librarian scan issues one request per villager |
 | `allow-other-player-inventory` | `false` | include other players' `Inventory`/`EnderItems` |
 | `debug` | `false` | log every request/response |
 
@@ -112,11 +104,8 @@ Commands: `/yinwuservux status`, `/yinwuservux reload`.
 
 * no split payloads (10/11): a container whose gzipped NBT exceeds the plugin-message limit is skipped
   with a log line
-* only the `entity_data` channel; `hud_data`, `structure_bounding_boxes`, `litematic_data` and
-  `tweaks_data` are not implemented
-* the villager info **plate position** is a MiniHUD client decision — see
-  `上游issue草稿-MiniHUD村民牌吸附.md` for the full analysis (the "attach to job site" branch reads the
-  *client-side* entity's brain, which vanilla never syncs on multiplayer servers)
+* The structures channel supports split payloads. Entity-data packets 10 and 11 are unsupported.
+* Villager label placement is handled on the client. See [YinwuVillagerPin](客户端mod补充/YinwuVillagerPin/README.md) for an optional patch for 26.2 and 26.3.
 
 ## Attribution
 
