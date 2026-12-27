@@ -1,6 +1,8 @@
 package io.yinwu.servux;
 
 import io.netty.buffer.Unpooled;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;
@@ -18,11 +20,9 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.GZIPOutputStream;
@@ -63,32 +63,70 @@ final class ServuxStructures {
     static final int C2S_STRUCTURES_REGISTER = 3;
     static final int C2S_STRUCTURES_UNREGISTER = 4;
 
-    /** 上游的刷新节奏：40 tick 检查一次，同一结构 30 秒（600 tick）后重发。 */
-    private static final long REFRESH_INTERVAL_TICKS = 1L;
+    /** 队列排空后每 40 tick 复查一次。移动到新区块时立即复查。 */
+    private static final long REFRESH_INTERVAL_TICKS = 40L;
     private static final long RESEND_AFTER_TICKS = 600L;
     /** 视距外多算 2 个区块（对齐上游）。 */
     private static final int VIEW_MARGIN_CHUNKS = 2;
     /** 每 tick 最多处理多少个区块 —— Folia 上把首轮同步摊开，避免一次派发几百个区域任务。 */
     private static final int MAX_CHUNKS_PER_TICK = 160;
-    /** 去重指纹表的上限，超了就清空重建（防长会话内存膨胀）。 */
     private static final int MAX_FINGERPRINTS = 8192;
 
     private final ServuxBridgePlugin plugin;
 
-    /** 已订阅的玩家。 */
-    private final Set<UUID> registered = ConcurrentHashMap.newKeySet();
-    /** 玩家当前维度，用于维度切换时清空重发。 */
-    private final Map<UUID, String> dimensions = new ConcurrentHashMap<>();
-    /** 每个玩家：已发送的区块 → 发送时的 tick（超时重发用）。 */
-    private final Map<UUID, Map<Long, Long>> sentChunks = new ConcurrentHashMap<>();
-    /** 每个玩家：本批次待读取的区块队列。 */
-    private final Map<UUID, ArrayDeque<long[]>> pending = new ConcurrentHashMap<>();
-    /** 每个玩家：已发出的结构指纹（结构 id + 包围盒），跨区块去重。 */
-    private final Map<UUID, Set<String>> fingerprints = new ConcurrentHashMap<>();
-    /** 每个玩家：本批次累积的结构 NBT，凑够就发。 */
-    private final Map<UUID, ListTag> batch = new ConcurrentHashMap<>();
-    /** 每批结构开始攒的 tick，用于攒太久就先发 */
-    private final Map<UUID, Long> batchSince = new ConcurrentHashMap<>();
+    // 每次订阅或切换世界都使用独立对象。迟到的区块任务不能写回新会话。
+    private final Map<UUID, Subscription> subscriptions = new ConcurrentHashMap<>();
+
+    static final class Subscription {
+        final UUID worldId;
+        final ArrayDeque<long[]> pending = new ArrayDeque<>(); // 仅玩家线程
+        final Map<Long, Long> sent = new ConcurrentHashMap<>();
+        final Map<String, Long> fingerprints = new ConcurrentHashMap<>();
+        long nextScan;
+        long nextPrune;
+        Long lastCenter;
+        private ListTag batch = new ListTag();
+        private long batchSince;
+
+        Subscription(UUID worldId) {
+            this.worldId = worldId;
+        }
+
+        void prune(long tick) {
+            if (tick < nextPrune) return;
+            nextPrune = tick + REFRESH_INTERVAL_TICKS;
+            sent.entrySet().removeIf(e -> tick - e.getValue() >= RESEND_AFTER_TICKS);
+            fingerprints.entrySet().removeIf(e -> tick - e.getValue() >= RESEND_AFTER_TICKS);
+        }
+
+        // 是否应重发按实际时间判断，不能等到下一轮批量清理。
+        boolean claim(String key, long tick) {
+            Long previous = fingerprints.putIfAbsent(key, tick);
+            if (previous == null) return true;
+            if (tick - previous < RESEND_AFTER_TICKS) return false;
+            return fingerprints.replace(key, previous, tick) || fingerprints.putIfAbsent(key, tick) == null;
+        }
+
+        boolean needsScan(long center, long tick) {
+            if (!pending.isEmpty() || (Objects.equals(lastCenter, center) && tick < nextScan)) return false;
+            nextScan = tick + REFRESH_INTERVAL_TICKS;
+            lastCenter = center;
+            return true;
+        }
+
+        synchronized void append(List<CompoundTag> entries, long tick) {
+            if (entries.isEmpty()) return;
+            if (batch.isEmpty()) batchSince = tick;
+            for (CompoundTag entry : entries) batch.add(entry);
+        }
+
+        synchronized ListTag drain(long tick) {
+            if (batch.isEmpty() || (!pending.isEmpty() && tick - batchSince < 10L)) return null;
+            ListTag snapshot = batch;
+            batch = new ListTag();
+            return snapshot;
+        }
+    }
 
     ServuxStructures(ServuxBridgePlugin plugin) {
         this.plugin = plugin;
@@ -154,37 +192,22 @@ final class ServuxStructures {
 
     private void register(Player player) {
         UUID id = player.getUniqueId();
-        if (registered.add(id)) {
-            dimensions.put(id, player.getWorld().getName());
-            sentChunks.remove(id);
-            fingerprints.remove(id);
-            plugin.debugLog(player, "已订阅结构边界框");
-        }
-        sendMetadata(player);
-        // 首轮同步：下一个刷新周期自然会把队列填满
+        UUID worldId = player.getWorld().getUID();
+        Subscription state = subscriptions.compute(id, (key, old) ->
+                old != null && old.worldId.equals(worldId) ? old : new Subscription(worldId));
+        sendMetadata(player, state);
     }
 
     private void unregister(Player player) {
-        UUID id = player.getUniqueId();
-        registered.remove(id);
-        dimensions.remove(id);
-        sentChunks.remove(id);
-        pending.remove(id);
-        fingerprints.remove(id);
-        batch.remove(id);
+        onQuit(player.getUniqueId());
         plugin.debugLog(player, "已取消订阅结构边界框");
     }
 
     void onQuit(UUID id) {
-        registered.remove(id);
-        dimensions.remove(id);
-        sentChunks.remove(id);
-        pending.remove(id);
-        fingerprints.remove(id);
-        batch.remove(id);
+        subscriptions.remove(id);
     }
 
-    private void sendMetadata(Player player) {
+    private void sendMetadata(Player player, Subscription state) {
         CompoundTag meta = new CompoundTag();
         meta.putString("id", CHANNEL);
         meta.putInt("version", PROTOCOL_VERSION);
@@ -198,46 +221,40 @@ final class ServuxStructures {
         //   分片会让它把「总长」当成包类型（客户端日志：invalid packet type received）。
         byte[] payload = PacketSplitter.typeAndCompound(S2C_METADATA, meta);
         plugin.sendOnPlayerThread(player, ServuxBridgePlugin.STRUCTURES_CHANNEL,
-                List.of(payload), "结构通道元数据（未分片，" + payload.length + " 字节）");
+                List.of(payload), "结构通道元数据（未分片，" + payload.length + " 字节）", () -> active(player, state));
     }
 
-    // ---- 周期任务（由插件每 40 tick 调一次）----
+    private boolean active(Player player, Subscription state) {
+        return subscriptions.get(player.getUniqueId()) == state && player.getWorld().getUID().equals(state.worldId);
+    }
 
     void tick(long currentTick) {
-        for (UUID id : registered) {
+        subscriptions.forEach((id, state) -> {
             Player player = plugin.getServer().getPlayer(id);
-            if (player == null) {
-                continue;
-            }
-            if (!player.isOnline()) {
-                continue;
-            }
-            String world = player.getWorld().getName();
-            String previous = dimensions.put(id, world);
-            if (previous != null && !previous.equals(world)) {
-                // 维度切换：清空重来（上游同款行为）
-                sentChunks.remove(id);
-                fingerprints.remove(id);
-                pending.remove(id);
-                batch.remove(id);
-            }
-            // 区块读取必须在区块自己的区域线程上做 → 派发到玩家区域线程去排队
-            plugin.schedulerAtEntity(player, () -> refill(player, currentTick));
-        }
+            if (player != null) plugin.schedulerAtEntity(player, () -> refill(player, state, currentTick));
+        });
     }
 
-    /** 在玩家的区域线程上：算范围、填队列，然后按上限逐个派发区块读取。 */
-    private void refill(Player player, long currentTick) {
+    /** 只在玩家线程检查世界，队列和批量发送也由这个线程推进。 */
+    private void refill(Player player, Subscription expected, long currentTick) {
         UUID id = player.getUniqueId();
+        if (!player.isOnline() || subscriptions.get(id) != expected) return;
         World world = player.getWorld();
+        UUID worldId = world.getUID();
+        Subscription state = expected.worldId.equals(worldId) ? expected : new Subscription(worldId);
+        if (state != expected) {
+            if (!subscriptions.replace(id, expected, state)) return;
+            sendMetadata(player, state);
+        }
+        state.prune(currentTick);
         int view = plugin.getServer().getViewDistance() + VIEW_MARGIN_CHUNKS;
-        int centerX = player.getLocation().getBlockX() >> 4;
-        int centerZ = player.getLocation().getBlockZ() >> 4;
+        var location = player.getLocation();
+        int centerX = location.getBlockX() >> 4;
+        int centerZ = location.getBlockZ() >> 4;
+        Map<Long, Long> sent = state.sent;
+        ArrayDeque<long[]> queue = state.pending;
 
-        Map<Long, Long> sent = sentChunks.computeIfAbsent(id, k -> new ConcurrentHashMap<>());
-        ArrayDeque<long[]> queue = pending.computeIfAbsent(id, k -> new ArrayDeque<>());
-
-        if (queue.isEmpty()) {
+        if (state.needsScan(chunkKey(centerX, centerZ), currentTick)) {
             for (int dx = -view; dx <= view; dx++) {
                 for (int dz = -view; dz <= view; dz++) {
                     int cx = centerX + dx;
@@ -256,33 +273,38 @@ final class ServuxStructures {
         }
 
         int budget = MAX_CHUNKS_PER_TICK;
-        List<long[]> take = new ArrayList<>();
         while (budget-- > 0 && !queue.isEmpty()) {
-            take.add(queue.poll());
-        }
-        for (long[] c : take) {
+            long[] c = queue.removeFirst();
             int cx = (int) c[0];
             int cz = (int) c[1];
-            plugin.schedulerAtChunk(world, cx, cz, () -> readChunk(id, world, cx, cz, currentTick));
+            long key = chunkKey(cx, cz);
+            // 派发时先占位，避免区块回调尚未返回时重复派发。
+            sent.put(key, currentTick);
+            try {
+                plugin.schedulerAtChunk(world, cx, cz, () -> readChunk(id, state, world, cx, cz, currentTick));
+            } catch (RuntimeException error) {
+                sent.remove(key, currentTick);
+                plugin.getLogger().warning("调度区块结构读取失败：" + error);
+            }
         }
-
-        // 队列空了就把这一批发出去（还有内容的话）
-        Long since = batchSince.get(id);
-        if (queue.isEmpty() || (since != null && currentTick - since >= 10L)) {
-            flush(id);
-        }
+        ListTag ready = state.drain(currentTick);
+        if (ready != null && active(player, state)) flush(player, state, ready);
     }
 
     /** 在区块自己的区域线程上读结构。 */
-    private void readChunk(UUID playerId, World world, int cx, int cz, long currentTick) {
+    private void readChunk(UUID playerId, Subscription state, World world, int cx, int cz, long currentTick) {
+        long key = chunkKey(cx, cz);
         try {
+            if (subscriptions.get(playerId) != state || !Objects.equals(state.sent.get(key), currentTick)) return;
             if (!world.isChunkLoaded(cx, cz)) {
+                state.sent.remove(key, currentTick);
                 return;
             }
-            Chunk chunk = world.getChunkAt(cx, cz); // 已加载，不会触发生成
+            Chunk chunk = world.getChunkAt(cx, cz);
             List<CompoundTag> entries = new ArrayList<>();
-            Set<String> seen = fingerprints.computeIfAbsent(playerId, k -> ConcurrentHashMap.newKeySet());
+            Map<String, Long> seen = state.fingerprints;
             if (seen.size() > MAX_FINGERPRINTS) {
+                seen.clear();
                 seen.clear();
             }
 
@@ -292,44 +314,35 @@ final class ServuxStructures {
                     continue;
                 }
                 BoundingBox box = generated.getBoundingBox();
-                String fingerprint = structure.getKey() + "@" + box.getMinX() + "," + box.getMinY() + ","
+                var registeredKey = RegistryAccess.registryAccess().getRegistry(RegistryKey.STRUCTURE).getKey(structure);
+                if (registeredKey == null) continue;
+                String structureId = registeredKey.toString();
+                String fingerprint = structureId + "@" + box.getMinX() + "," + box.getMinY() + ","
                         + box.getMinZ() + "," + box.getMaxX() + "," + box.getMaxY() + "," + box.getMaxZ();
-                if (!seen.add(fingerprint)) {
-                    continue; // 同一结构跨多个区块 → 去重
-                }
-                entries.add(structureTag(structure, generated, box, cx, cz));
+                Long last = seen.get(fingerprint);
+                if (last != null && currentTick - last < RESEND_AFTER_TICKS) continue;
+                CompoundTag entry = structureTag(structureId, generated, box, cx, cz);
+                if (state.claim(fingerprint, currentTick)) entries.add(entry);
             }
-
-            if (!entries.isEmpty()) {
-                ListTag list = batch.computeIfAbsent(playerId, k -> new ListTag());
-                batchSince.putIfAbsent(playerId, currentTick);
-                synchronized (list) {
-                    for (CompoundTag entry : entries) {
-                        list.add(entry);
-                    }
-                }
-                sentChunks.computeIfAbsent(playerId, k -> new ConcurrentHashMap<>()).put(chunkKey(cx, cz), currentTick);
-            } else {
-                // 没有结构也要记时间，避免每轮重复扫这个区块
-                sentChunks.computeIfAbsent(playerId, k -> new ConcurrentHashMap<>()).put(chunkKey(cx, cz), currentTick);
-            }
+            if (subscriptions.get(playerId) == state) state.append(entries, currentTick);
         } catch (Throwable t) {
+            state.sent.remove(key, currentTick);
             plugin.getLogger().warning("读取区块结构出错 (" + cx + "," + cz + ")：" + t);
         }
     }
 
     /** 组装单个结构的 NBT（键名与客户端 minihud.util.StructureData 的解析一一对应）。 */
-    private CompoundTag structureTag(Structure structure, GeneratedStructure generated,
+    private CompoundTag structureTag(String structureId, GeneratedStructure generated,
                                      BoundingBox box, int cx, int cz) {
         CompoundTag tag = new CompoundTag();
-        tag.putString("id", structure.getKey().toString());
+        tag.putString("id", structureId);
         tag.putInt("ChunkX", cx);
         tag.putInt("ChunkZ", cz);
 
         ListTag children = new ListTag();
         // 客户端 minihud.util.StructureData 解析每个子项时读的是 id + BB 两个键：
         //   只给 BB 不给 id 会被 getStringOrDefault("id", "?") 兜成 "?" 从而整条丢弃（实测 sC=0）
-        String pieceId = structure.getKey().toString();
+        String pieceId = structureId;
         try {
             for (StructurePiece piece : generated.getPieces()) {
                 BoundingBox pbox = piece.getBoundingBox();
@@ -402,16 +415,7 @@ final class ServuxStructures {
      *  纯 NBT → {@link PacketSplitter#split} 切片（首片带 varint 总长）→
      *  **每一片各自套上 {@code [varint 2]}** 发出去；客户端把每片 buffer 喂给自己的
      *  splitter 会话，重组出完整 NBT 再解析。所以类型号是每片都带的。 */
-    private void flush(UUID playerId) {
-        ListTag list = batch.remove(playerId);
-        batchSince.remove(playerId);
-        if (list == null || list.isEmpty()) {
-            return;
-        }
-        Player player = plugin.getServer().getPlayer(playerId);
-        if (player == null || !player.isOnline()) {
-            return;
-        }
+    private void flush(Player player, Subscription state, ListTag list) {
         CompoundTag payload = new CompoundTag();
         payload.put("Structures", list);
         byte[] nbt;
@@ -428,7 +432,8 @@ final class ServuxStructures {
         }
         int count = list.size();
         plugin.sendOnPlayerThread(player, ServuxBridgePlugin.STRUCTURES_CHANNEL, packets,
-                "结构数据（" + count + " 条），分 " + packets.size() + " 片，NBT " + nbt.length + " 字节");
+                "结构数据（" + count + " 条），分 " + packets.size() + " 片，NBT " + nbt.length + " 字节",
+                () -> active(player, state));
     }
 
     private static long chunkKey(int cx, int cz) {

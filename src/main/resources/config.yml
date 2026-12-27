@@ -11,8 +11,8 @@ permission: ""
 
 # 元数据里回报的 Servux 版本串（仅在无法识别客户端版本时兜底使用）。
 # 客户端 MiniHUD 会校验它必须以 "servux-fabric-<客户端MC版本>" 开头，否则直接关掉该功能。
-# 改成当前服务端的 MC 版本即可（26.4 服务器写 servux-fabric-26.4）。
-servux-version-string: "servux-fabric-26.4"
+# 仅在代理中继与客户端版本检测均不可用时使用。
+servux-version-string: "servux-fabric-26.4.1"
 
 # 允许请求的方块/实体与玩家眼睛的最大距离（格）。0 = 不限制。
 # 8 格足够"看向即显示"，同时能挡住改包客户端远程翻箱。
@@ -48,4 +48,4 @@ client-version-overrides: {}
 player-version-overrides: {}
 # 例：
 # player-version-overrides:
-#   youddw: "26.1.2"
+#   Alex: "26.1.2"

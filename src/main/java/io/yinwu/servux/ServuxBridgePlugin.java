@@ -150,7 +150,7 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
 
     // ---- config.yml ----
     private String permission = "";
-    private String servuxVersionString = "servux-fabric-26.3";
+    private String servuxVersionString;
     private double maxDistance = 8.0D;
     private int maxRequestsPerSecond = 10;
     private boolean allowOtherPlayerInventory = false;
@@ -166,7 +166,7 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
         getServer().getMessenger().registerIncomingPluginChannel(this, STRUCTURES_CHANNEL, this);
         getServer().getMessenger().registerOutgoingPluginChannel(this, STRUCTURES_CHANNEL);
         this.structures = new ServuxStructures(this);
-        // 结构同步：每 40 tick 检查一次（对齐上游节奏）
+        // 每 tick 推进分批读取，站定后由 ServuxStructures 控制复查间隔。
         getServer().getGlobalRegionScheduler().runAtFixedRate(this, task -> {
             serverTick += 1L;
             if (structures != null) {
@@ -731,9 +731,10 @@ public final class ServuxBridgePlugin extends JavaPlugin implements PluginMessag
     }
 
     /** 在玩家自己的区域线程上，把一个负载的所有分片依次发出去。 */
-    void sendOnPlayerThread(Player player, String channel, java.util.List<byte[]> parts, String what) {
+    void sendOnPlayerThread(Player player, String channel, java.util.List<byte[]> parts, String what,
+                            java.util.function.BooleanSupplier stillActive) {
         player.getScheduler().execute(this, () -> {
-            if (!player.isOnline()) {
+            if (!player.isOnline() || !stillActive.getAsBoolean()) {
                 return;
             }
             for (byte[] part : parts) {

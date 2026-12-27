@@ -1,6 +1,6 @@
 # YinwuServux
 
-[Download 1.1.2](https://github.com/YinwuPotato/YinwuServux/releases/latest) · [中文](README.md)
+[Download 1.1.3](https://github.com/YinwuPotato/YinwuServux/releases/latest) · [中文](README.md) · Canvas 26.4.1
 
 **A Paper/Folia (Bukkit) server-side implementation of [Servux](https://github.com/sakura-ryoko/servux)'s
 `servux:entity_data` protocol, so unmodified [MiniHUD](https://github.com/sakura-ryoko/minihud) can show
@@ -74,25 +74,32 @@ plugin message callback            (runs on the player's region thread)
 Entity lookups run on the player's region (the client only asks for entities it is looking at) with a
 configurable maximum distance. `plugin.yml` declares `folia-supported: true`.
 
+## Changes in 1.1.3
+
+- Structure updates now follow each player’s current world and subscription. Late results from an earlier subscription are discarded.
+- The plugin checks stationary players every 40 ticks and continues processing queued chunks in batches each tick.
+- New configurations use `servux-fabric-26.4.1` as the fallback when client version detection fails. Check the existing `servux-version-string` on upgrades.
+- The [Velocity relay](velocity-客户端版本中继/README.md) 1.0.1 logs failed deliveries as warnings and successful deliveries at debug level.
+
 ## Build
 
-Use JDK 25 with matching Canvas API and server JARs. In the example, `D:\Minecraft\Van` contains `libraries` and `versions`.
+Use JDK 25 with the matching Canvas 26.4.1 API and server JARs. In the example, `%USERPROFILE%\Minecraft\Van` contains `libraries` and `versions`.
 
 ```bat
-set "YINWU_SERVER_ROOT=D:\Minecraft"
+set "YINWU_SERVER_ROOT=%USERPROFILE%\Minecraft"
 build-javac.bat
 ```
 
 ## Install
 
-1. Install `yinwu-servux-1.1.2.jar` in the Canvas backend's `plugins/` folder.
-2. If Velocity translates client versions, install `yinwu-clientver-1.0.0.jar` in the proxy's `plugins/` folder too.
+1. Stop the backend, move the old plugin JAR out of `plugins/` and install `yinwu-servux-1.1.3.jar` in the Canvas backend's `plugins/` folder.
+2. If Velocity translates client versions, install `yinwu-clientver-1.0.1.jar` in the proxy's `plugins/` folder too.
 3. Restart both services. Review `plugins/YinwuServux/config.yml` before enabling access. If using `yinwu.servux.use` as the access gate, explicitly revoke its default grant for unauthorized players.
 
 | key | default | meaning |
 |---|---|---|
 | `permission` | `""` | empty = every player may read nearby containers/entities; set e.g. `yinwu.servux.use` to restrict |
-| `servux-version-string` | `servux-fabric-26.4` | fallback, must match the client's MC version |
+| `servux-version-string` | `servux-fabric-26.4.1` | fallback, must match the client's MC version |
 | `max-distance` | `8.0` | max distance between the player's eyes and the requested block/entity (`0` = unlimited) |
 | `max-requests-per-second` | `80` | per-player rate limit; MiniHUD's librarian scan issues one request per villager |
 | `allow-other-player-inventory` | `false` | include other players' `Inventory`/`EnderItems` |
@@ -102,9 +109,8 @@ Commands: `/yinwuservux status`, `/yinwuservux reload`.
 
 ## Known limitations
 
-* no split payloads (10/11): a container whose gzipped NBT exceeds the plugin-message limit is skipped
-  with a log line
-* The structures channel supports split payloads. Entity-data packets 10 and 11 are unsupported.
+* The structures channel supports split payloads. Entity-data packets 10 and 11 are unsupported. The server logs and skips containers whose compressed NBT exceeds the plugin message size limit.
+
 * Villager label placement is handled on the client. See [YinwuVillagerPin](客户端mod补充/YinwuVillagerPin/README.md) for an optional patch for 26.2 and 26.3.
 
 ## Attribution

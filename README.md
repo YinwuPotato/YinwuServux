@@ -1,25 +1,32 @@
 # YinwuServux · MiniHUD 数据同步
 
-[下载 1.1.2 版](https://github.com/YinwuPotato/YinwuServux/releases/latest) · [English](README.en.md) · [LGPL-3.0](LICENSE)
+[下载 1.1.3 版](https://github.com/YinwuPotato/YinwuServux/releases/latest) · [English](README.en.md) · [LGPL-3.0](LICENSE)
 
-在 Canvas 上实现 Servux 的容器预览、村民交易、实体信息和结构边界框。客户端安装对应游戏版本的 MiniHUD、malilib 及其依赖，开启 **Entity Data Sync** 和所需的 HUD 元素。
+在 Canvas 26.4.1 上实现 Servux 的容器预览、村民交易、实体信息和结构边界框。客户端安装对应游戏版本的 MiniHUD、malilib 及其依赖，开启 **Entity Data Sync** 和所需的 HUD 元素。
+
+## 1.1.3 更新
+
+- 结构同步按玩家和世界区分订阅。玩家切换维度或取消订阅后，迟到的区块任务与待发送数据会失效。
+- 静止时每 40 tick 复查周边区块。已有队列继续逐 tick 分批处理，同一结构的重发间隔为 600 tick。
+- 新配置的回退版本串改为 `servux-fabric-26.4.1`。能识别客户端版本时，仍优先按实际客户端应答。
+- 配套中继 YinwuClientVer 1.0.1 会在版本消息未发出时记录警告，成功转发记录改为调试级别。
 
 ## 快速安装
 
 | 安装位置 | 文件 | 作用 |
 |---|---|---|
-| Canvas 后端 `plugins/` | `yinwu-servux-1.1.2.jar` | 提供 `servux:entity_data` 与 `servux:structures` |
-| Velocity 代理 `plugins/` | `yinwu-clientver-1.0.0.jar` | 在代理转换协议时向后端传递真实客户端版本 |
+| Canvas 后端 `plugins/` | `yinwu-servux-1.1.3.jar` | 提供 `servux:entity_data` 与 `servux:structures` |
+| Velocity 代理 `plugins/` | `yinwu-clientver-1.0.1.jar` | 在代理转换协议时向后端传递真实客户端版本 |
 
 1. 停服，移出旧版，按表安装后重启。跨版本代理环境需同时安装后端插件和[版本中继](velocity-客户端版本中继/README.md)。
-2. 后端首次启动会生成 `plugins/YinwuServux/config.yml`。本版针对 Canvas 26.3 / 26.4 的 NBT 接口差异做了适配，默认回退版本串是 `servux-fabric-26.4`。使用其他版本时请检查该值。
+2. 后端首次启动会生成 `plugins/YinwuServux/config.yml`。本版面向 Canvas 26.4.1，新配置的回退版本串是 `servux-fabric-26.4.1`。升级时请核对已有配置和版本改写表。
 3. 使用 `/yinwuservux status` 查看状态。管理命令也可用别名 `/yservux`，需要 `yinwu.servux.admin` 权限。
 
 > 默认允许所有玩家查看附近容器。若需限制访问，设置 `permission: "yinwu.servux.use"`，并在权限管理插件中明确撤销普通玩家的默认授权，再按组授权。
 
 ## 1. 实体与方块实体协议
 
-对照版本：`servux-fabric-26.3-0.12.2` + `minihud-fabric-26.3-0.41.2`
+早期协议对照版本：`servux-fabric-26.3-0.12.2` + `minihud-fabric-26.3-0.41.2`
 
 通道：**`servux:entity_data`**（模组用的是 1.20.5+ 的 custom payload 机制，线格式与 Bukkit 插件消息一致，
 所以服务端插件可以直接和 Fabric 客户端对话）
@@ -130,14 +137,16 @@ player-version-overrides:
 （线上症状：26.2 客户端日志 `Mis-matched protocol version! (Expected: 2 but got 2 running on: servux-fabric-26.3)`，
 随后 `Unknown custom packet payload: servux:entity_data`）。因此加了一个极小的 Velocity 插件：
 
-- `yinwu-clientver-1.0.0.jar` → 放进 `velocity\plugins\`
+- `yinwu-clientver-1.0.1.jar` → 放进 `velocity\plugins\`
 - 它取玩家的**原始**协议版本（优先 ViaVersion 的 `ViaAPI#getPlayerProtocolVersion`，退回 Velocity 自带的 `Player#getProtocolVersion`），
   在 `ServerPostConnectEvent` 时通过频道 `yinwu:clientver` 把版本串（如 `26.2`）发给后端
 - 后端 YinwuServux 收到后按玩家记住，握手时优先用它；若该玩家已握过手，还会按正确版本补发一次元数据
 
-两个插件必须**成对使用**：只装后端则退回后端 ViaVersion（跨版本会失败），只装中继则后端收不到版本串。
+Velocity 已转换协议的跨版本网络需要**成对安装**后端与中继。没有代理的直连服只需安装后端。
 
-### 实测记录（2026-09-28 14:10，本服）
+### 历史验证记录（2026-09-28）
+
+以下日志来自早期版本。中继 1.0.1 的成功消息仅在调试级别输出。
 
 > 下面这些 `代理告知 …` / `是跨版本客户端 …` 行现在**默认不再显示**（已挪进 `debug: true` 分支），
 > 保留在文档里作为当时的验证证据。日常只会在出问题时看到一条「客户端 MC 版本未能识别」。
@@ -193,21 +202,21 @@ player-version-overrides:
 
 ## 3. 从源码构建
 
-使用 JDK 25，在项目根目录打开 Windows 命令提示符。示例中 `D:\Minecraft\Van` 是已启动过的 Canvas 服务端目录，需包含 `libraries` 和 `versions`。请将路径替换为自己的目录。
+使用 JDK 25，在项目根目录打开 Windows 命令提示符。示例中 `%USERPROFILE%\Minecraft\Van` 是已启动过的 Canvas 服务端目录，需包含 `libraries` 和 `versions`。请将路径替换为自己的目录。
 
 ```bat
-set "YINWU_SERVER_ROOT=D:\Minecraft"
+set "YINWU_SERVER_ROOT=%USERPROFILE%\Minecraft"
 build-javac.bat
 ```
 
-构建脚本读取 Canvas API、服务端 JAR 和依赖库，使用 `javac --release 21` 编译，生成 `yinwu-servux-1.1.2.jar`。请使用与目标服务端匹配的依赖版本。
+构建脚本读取 Canvas API、服务端 JAR 和依赖库，使用 `javac --release 21` 编译，生成 `yinwu-servux-1.1.3.jar`。请使用与目标服务端匹配的依赖版本。
 
 ## 4. 配置（`plugins/YinwuServux/config.yml`）
 
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `permission` | 空 | 留空 = 所有玩家可用（**等于允许翻别人箱子**）；建议填 `yinwu.servux.use` 并用 LuckPerms 授权 |
-| `servux-version-string` | `servux-fabric-26.4` | 无法识别时使用的版本串，需与客户端匹配 |
+| `servux-version-string` | `servux-fabric-26.4.1` | 无法识别时使用的版本串，需与客户端匹配 |
 | `max-distance` | `8.0` | 允许请求的方块与玩家眼睛的最大距离；`0` = 不限。用于挡住改包客户端远程翻箱 |
 | `max-requests-per-second` | `80` | 每玩家每秒请求上限，防刷 |
 | `allow-other-player-inventory` | `false` | 默认不提供其他玩家的背包与末影箱数据 |
@@ -216,7 +225,7 @@ build-javac.bat
 命令：`/yinwuservux status`（看配置与已握手玩家数）、`/yinwuservux reload`（热重载配置）
 
 ## 5. 客户端需要什么
-- **MiniHUD**（Fabric，26.3 对应 0.41.x）
+- 安装与客户端游戏版本一致的 **MiniHUD**、malilib 及其 Fabric 依赖。
 - MiniHUD 的 **Entity Data Sync / Servux 开关**必须打开（配置里的 `ENTITY_DATA_SYNC`），否则客户端根本不会发握手
 - MiniHUD 的"容器预览/物品栏预览"HUD 元素要启用
 - **村民信息 / 交易显示**：打开 MiniHUD 的 **Villager Info** 覆盖层。它内置了图书管理员专用的交易搜索逻辑
@@ -254,7 +263,7 @@ build-javac.bat
 | 通道 | `servux:structures` |
 | 协议版本 | 3 |
 | 包类型号 | 1 `S2C_METADATA` · 2 `S2C_STRUCTURE_DATA` · 3 `C2S_STRUCTURES_REGISTER` · 4 `C2S_STRUCTURES_UNREGISTER` |
-| 刷新节奏 | 每 tick 检查，同一结构 600 tick（30 秒）后重发 |
+| 刷新节奏 | 逐 tick 推进队列，中心区块未变时每 40 tick 复查。相同结构至少间隔 600 tick 才重发 |
 | 视距余量 | 额外 2 个区块 |
 | 每 tick 区块上限 | 160（Folia 上把首轮同步摊开，避免一次派发几百个区域任务） |
 | 大包 | 走 `PacketSplitter` 分片 |

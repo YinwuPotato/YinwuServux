@@ -35,7 +35,7 @@ import java.util.UUID;
  * 频道 {@code yinwu:clientver}，负载就是版本串的 UTF-8 字节（例如 {@code 26.2}），
  * 由后端 YinwuServux 接收（它按发送者玩家归属该版本）。
  */
-@Plugin(id = "yinwu-clientver", name = "YinwuClientVer", version = "1.0.0",
+@Plugin(id = "yinwu-clientver", name = "YinwuClientVer", version = "1.0.1",
         description = "把玩家真实客户端 MC 版本告知后端，供 YinwuServux 的跨版本握手使用",
         authors = {"YinwuRealm"})
 public final class YinwuClientVer {
@@ -89,8 +89,12 @@ public final class YinwuClientVer {
         // 多人同服就会串号（26.2 的客户端收到 26.3 的串、26.3 的收到 26.1 的串）。
         player.getCurrentServer().ifPresentOrElse(
                 connection -> {
-                    connection.sendPluginMessage(channel, payload);
-                    logger.info("[clientver] {} -> {}（客户端 MC {}）", player.getUsername(),
+                    if (!connection.sendPluginMessage(channel, payload)) {
+                        logger.warn("[clientver] {} 的版本消息未发送到 {}", player.getUsername(),
+                                connection.getServerInfo().getName());
+                        return;
+                    }
+                    logger.debug("[clientver] {} -> {}（客户端 MC {}）", player.getUsername(),
                             connection.getServerInfo().getName(), version);
                 },
                 () -> logger.info("[clientver] {} 当前不在任何子服上，跳过", player.getUsername()));

@@ -3,10 +3,10 @@ setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
 rem =====================================================================
-rem  YinwuServux builder  (Canvas 26.3 / Folia fork, Java 25)
+rem  YinwuServux builder  (Canvas 26.4.1 / Folia fork, Java 25)
 rem
 rem  用法：先指定服务器根目录，再运行本脚本
-rem      set "YINWU_SERVER_ROOT=D:\Minecraft"
+rem      set "YINWU_SERVER_ROOT=%USERPROFILE%\Minecraft"
 rem      build-javac.bat
 rem
 rem  需要该目录下有：
@@ -15,12 +15,12 @@ rem      Van\libraries\ 下全部 jar                                    (advent
 rem      Van\versions\canvas-*.jar                                    (NMS)
 rem =====================================================================
 
-set "OUT_JAR=yinwu-servux-1.1.2.jar"
+set "OUT_JAR=yinwu-servux-1.1.3.jar"
 set "SRCDIR=src\main\java"
 
 if not defined YINWU_SERVER_ROOT (
   echo [ERR] 请先指定服务器根目录，例如：
-  echo       set "YINWU_SERVER_ROOT=D:\Minecraft"
+  echo       set "YINWU_SERVER_ROOT=%USERPROFILE%\Minecraft"
   echo       该目录下应有 Van\libraries\ 与 Van\versions\
   pause
   exit /b 1
@@ -29,7 +29,7 @@ set "SERVER_ROOT=%YINWU_SERVER_ROOT%"
 
 rem ---------- 1. 找 API jar 和服务端 jar ----------
 rem dir /b /s /o-n 在多目录下不会全局排序，所以逐个比文件名取“最大”的那个：
-rem canvas-api-26.3.build.956 > build.947。
+rem 请使用同一版本的 Canvas 26.4.1 API 和服务端 JAR。
 set "API_JAR="
 for /f "delims=" %%F in ('dir /b /s "%SERVER_ROOT%\Van\libraries\io\canvasmc\canvas\canvas-api\canvas-api-*.jar" 2^>nul') do (
   set "CAND=%%~fF"
@@ -56,8 +56,8 @@ if not defined SERVER_JAR (
 rem ---------- 2. javac（JDK 25；--release 21 产出 Java 21 字节码）----------
 set "JAVAC="
 if defined JAVA_HOME if exist "%JAVA_HOME%\bin\javac.exe" set "JAVAC=%JAVA_HOME%\bin\javac.exe"
-if not defined JAVAC for /d %%D in ("C:\Program Files\Eclipse Adoptium\jdk-25*") do if not defined JAVAC if exist "%%~fD\bin\javac.exe" set "JAVAC=%%~fD\bin\javac.exe"
-if not defined JAVAC if exist "C:\Program Files\Java\jdk-25\bin\javac.exe" set "JAVAC=C:\Program Files\Java\jdk-25\bin\javac.exe"
+if not defined JAVAC for /d %%D in ("%ProgramFiles%\Eclipse Adoptium\jdk-25*") do if not defined JAVAC if exist "%%~fD\bin\javac.exe" set "JAVAC=%%~fD\bin\javac.exe"
+if not defined JAVAC if exist "%ProgramFiles%\Java\jdk-25\bin\javac.exe" set "JAVAC=%ProgramFiles%\Java\jdk-25\bin\javac.exe"
 if not defined JAVAC where javac.exe >nul 2>nul && set "JAVAC=javac.exe"
 if not defined JAVAC (
   echo [ERR] 找不到 javac.exe，请装 JDK 25 或设置 JAVA_HOME
